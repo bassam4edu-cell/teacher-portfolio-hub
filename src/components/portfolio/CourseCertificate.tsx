@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
-import { Download, ArrowRight, RefreshCw } from "lucide-react";
+import { Download, ArrowRight, ImageDown, RefreshCw } from "lucide-react";
 import { courseDocument, loadCourses } from "@/lib/portfolio/courses";
+import { downloadCourseImage } from "@/lib/portfolio/course-export";
 import { errorText } from "@/lib/portfolio/api";
 import "./certificate.css";
 export function CourseCertificate({ id }: { id: string }) {
-  const [file, setFile] = useState<{ url: string; mime: string; title: string } | null>(null);
+  const [file, setFile] = useState<{
+    url: string;
+    mime: string;
+    title: string;
+    blob: Blob;
+  } | null>(null);
   const [error, setError] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true,
@@ -19,7 +26,7 @@ export function CourseCertificate({ id }: { id: string }) {
       if (!course) throw Error("الشهادة غير متاحة للعرض العام أو لم تعد مرفقة بالدورة.");
       const blob = await courseDocument(id);
       url = URL.createObjectURL(blob);
-      if (active) setFile({ url, mime: blob.type, title: course.title });
+      if (active) setFile({ url, mime: blob.type, title: course.title, blob });
       else URL.revokeObjectURL(url);
     })().catch((err) => {
       if (active) setError(errorText(err));
@@ -29,6 +36,18 @@ export function CourseCertificate({ id }: { id: string }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, retry]);
+  async function saveImage() {
+    if (!file) return;
+    setImageBusy(true);
+    setError("");
+    try {
+      await downloadCourseImage({ title: file.title, document: null }, file.blob);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setImageBusy(false);
+    }
+  }
   return (
     <section className="certificate-view">
       <a href="#courses" className="certificate-back">
@@ -41,14 +60,20 @@ export function CourseCertificate({ id }: { id: string }) {
           <p>الوثيقة المنشورة للدورة</p>
         </div>
         {file && (
-          <a
-            className="certificate-download"
-            href={file.url}
-            download={`شهادة الدورة.${file.mime === "application/pdf" ? "pdf" : file.mime.split("/")[1]}`}
-          >
-            <Download size={18} />
-            تنزيل الشهادة
-          </a>
+          <div className="certificate-actions">
+            <button type="button" disabled={imageBusy} onClick={saveImage}>
+              <ImageDown size={18} />
+              {imageBusy ? "جارٍ تجهيز الصورة…" : "تحميل كصورة"}
+            </button>
+            <a
+              className="certificate-download"
+              href={file.url}
+              download={`شهادة الدورة.${file.mime === "application/pdf" ? "pdf" : file.mime.split("/")[1]}`}
+            >
+              <Download size={18} />
+              تنزيل الشهادة
+            </a>
+          </div>
         )}
       </header>
       {error ? (

@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  ImageDown,
   RefreshCw,
 } from "lucide-react";
 import type { Settings } from "@/lib/portfolio/model";
@@ -19,7 +20,7 @@ import {
   type Course,
 } from "@/lib/portfolio/courses";
 import { errorText } from "@/lib/portfolio/api";
-import { printCourses } from "@/lib/portfolio/course-export";
+import { downloadCourseImage, printCourses } from "@/lib/portfolio/course-export";
 import "./courses.css";
 export function Courses({ settings, revision }: { settings: Settings; revision: number }) {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -94,6 +95,18 @@ export function Courses({ settings, revision }: { settings: Settings; revision: 
     } catch (e) {
       setError(errorText(e));
       win.document.body.textContent = "تعذر تحميل الشهادة، أعد المحاولة من صفحة الدورات.";
+    } finally {
+      setBusy("");
+    }
+  }
+  async function saveImage(course: Course) {
+    if (!course.document) return;
+    setBusy(`${course.id}:image`);
+    setError("");
+    try {
+      await downloadCourseImage(course);
+    } catch (e) {
+      setError(errorText(e));
     } finally {
       setBusy("");
     }
@@ -228,10 +241,16 @@ export function Courses({ settings, revision }: { settings: Settings; revision: 
                     </p>
                     <div className="course-card-actions">
                       {course.document ? (
-                        <button disabled={!!busy} onClick={() => document(course)}>
-                          <ExternalLink size={16} />
-                          عرض الشهادة
-                        </button>
+                        <>
+                          <button disabled={!!busy} onClick={() => document(course)}>
+                            <ExternalLink size={16} />
+                            عرض الشهادة
+                          </button>
+                          <button disabled={!!busy} onClick={() => saveImage(course)}>
+                            <ImageDown size={16} />
+                            {busy === `${course.id}:image` ? "جارٍ تجهيز الصورة…" : "تحميل كصورة"}
+                          </button>
+                        </>
                       ) : (
                         <span className="course-document-missing">
                           لم تُضف نسخة شهادة للعرض بعد

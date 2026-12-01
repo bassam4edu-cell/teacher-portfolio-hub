@@ -14,8 +14,24 @@ async function dataUrl(blob: Blob) {
     r.readAsDataURL(blob);
   });
 }
-async function certificatePages(blob: Blob): Promise<string[]> {
-  if (blob.type !== "application/pdf") return [await dataUrl(blob)];
+const imageExtensions: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+
+export function courseImageFilename(title: string, mime: string, pageIndex = 0, totalPages = 1) {
+  const safe =
+    title
+      .replace(/[\\/:*?"<>|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 100) || "شهادة الدورة";
+  const ext = imageExtensions[mime] ?? "png";
+  return `${safe}${totalPages > 1 ? ` - ${pageIndex + 1}` : ""}.${ext}`;
+}
+
+async function pdfToPngBlobs(blob: Blob): Promise<Blob[]> {
   const pdfjs = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -23,7 +39,7 @@ async function certificatePages(blob: Blob): Promise<string[]> {
     data: new Uint8Array(await blob.arrayBuffer()),
   });
   const doc = await task.promise;
-  const result: string[] = [];
+  const result: Blob[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
@@ -31,8 +47,19 @@ async function certificatePages(blob: Blob): Promise<string[]> {
       const canvas = document.createElement("canvas");
       canvas.width = viewport.width;
       canvas.height = viewport.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       await page.render({ canvas, viewport }).promise;
-      result.push(canvas.toDataURL("image/png"));
+      const png = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(Error("تعذر تحويل الشهادة إلى صورة"))),
+          "image/png",
+        ),
+      );
+      result.push(png);
       canvas.width = 0;
       canvas.height = 0;
       page.cleanup();
@@ -41,6 +68,45 @@ async function certificatePages(blob: Blob): Promise<string[]> {
   } finally {
     await task.destroy();
   }
+}
+
+export async function courseCertificateImages(blob: Blob, title: string): Promise<File[]> {
+  const blobs = blob.type === "application/pdf" ? await pdfToPngBlobs(blob) : [blob];
+  return blobs.map(
+    (item, index) =>
+      new File([item], courseImageFilename(title, item.type || "image/png", index, blobs.length), {
+        type: item.type || "image/png",
+      }),
+  );
+}
+
+export async function downloadCourseImage(
+  course: Pick<Course, "title" | "document">,
+  prefetchedBlob?: Blob,
+) {
+  const blob =
+    prefetchedBlob ?? (course.document ? await courseDocument(course.document.id) : null);
+  if (!blob) throw Error("لا توجد شهادة مرفقة لهذه الدورة.");
+  const files = await courseCertificateImages(blob, course.title);
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]!;
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (i < files.length - 1) await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  return files;
+}
+
+async function certificatePages(blob: Blob): Promise<string[]> {
+  if (blob.type !== "application/pdf") return [await dataUrl(blob)];
+  const blobs = await pdfToPngBlobs(blob);
+  return Promise.all(blobs.map(dataUrl));
 }
 export async function printCourses(
   courses: Course[],

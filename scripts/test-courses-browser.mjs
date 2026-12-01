@@ -141,6 +141,41 @@ try {
     "Certificate can be viewed and downloaded",
   );
   await viewed.close();
+  const pdfDownloads = [];
+  const pdfListener = (d) => pdfDownloads.push(d);
+  page.on("download", pdfListener);
+  await page
+    .locator(".course-card")
+    .first()
+    .getByRole("button", { name: "تحميل كصورة", exact: true })
+    .click();
+  await page.waitForFunction(() => !document.querySelector(".course-card button:disabled"));
+  page.off("download", pdfListener);
+  ok(
+    pdfDownloads.length === 2 &&
+      pdfDownloads[0].suggestedFilename().endsWith(" - 1.png") &&
+      pdfDownloads[1].suggestedFilename().endsWith(" - 2.png"),
+    "PDF course certificate downloads every page as a PNG image",
+  );
+  const imgDownloadPromise = page.waitForEvent("download");
+  await page
+    .locator(".course-card")
+    .nth(1)
+    .getByRole("button", { name: "تحميل كصورة", exact: true })
+    .click();
+  const imgDownload = await imgDownloadPromise;
+  ok(
+    imgDownload.suggestedFilename().endsWith(".png"),
+    "Image course certificate downloads directly as an image",
+  );
+  ok(
+    (await page
+      .locator(".course-card")
+      .last()
+      .getByRole("button", { name: "تحميل كصورة", exact: true })
+      .count()) === 0,
+    "Course without a certificate hides download-as-image action",
+  );
   ok(
     (await page.locator(".course-date").first().innerText()).includes("20/10/2026"),
     "Course dates use numeric day/month/year",
