@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   courseInputSchema,
   courseDocument,
+  courseUsesOriginal,
+  coursesPendingOriginalPublish,
   loadCourses,
+  publishOriginalCourse,
   saveCoursePackage,
   type Course,
 } from "@/lib/portfolio/courses";
@@ -30,8 +33,8 @@ export function CourseManager() {
   const [draft, setDraft] = useState<Draft>(blank);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [reviewed, setReviewed] = useState(false);
-  const [publishOriginal, setPublishOriginal] = useState(false);
+  const [reviewed, setReviewed] = useState(true);
+  const [publishOriginal, setPublishOriginal] = useState(true);
   const [withdraw, setWithdraw] = useState(false);
   const original = useRef<HTMLInputElement>(null);
   const publicCopy = useRef<HTMLInputElement>(null);
@@ -41,6 +44,7 @@ export function CourseManager() {
   useEffect(() => {
     refresh().catch((e) => setMessage(errorText(e)));
   }, []);
+  const pendingOriginals = coursesPendingOriginalPublish(rows);
   function edit(course: Course | null) {
     setEditing(course);
     setDraft(
@@ -55,8 +59,9 @@ export function CourseManager() {
           }
         : { ...blank },
     );
-    setReviewed(false);
-    setPublishOriginal(false);
+    const usesOriginal = course ? courseUsesOriginal(course) : true;
+    setReviewed(!course || usesOriginal);
+    setPublishOriginal(!course || usesOriginal);
     setWithdraw(false);
     if (original.current) original.current.value = "";
     if (publicCopy.current) publicCopy.current.value = "";
@@ -82,17 +87,19 @@ export function CourseManager() {
       });
       const source = original.current?.files?.[0];
       const copy = publicCopy.current?.files?.[0];
+      const hasOriginal = Boolean(source || editing?.original_document);
+      const shouldPublishOriginal = publishOriginal && !copy && !withdraw && hasOriginal;
       if (publishOriginal && copy)
-        throw Error("اختر نسخة النشر المنقحة أو الأصل المناسب للنشر، وليس كليهما.");
-      if ((publishOriginal || copy) && !reviewed)
-        throw Error("راجع خصوصية نسخة النشر وأكد خلوها من البيانات الحساسة.");
+        throw Error("اختر الشهادة الأصلية أو نسخة عرض بديلة، وليس كليهما.");
+      if ((shouldPublishOriginal || copy) && !reviewed)
+        throw Error("أكّد اعتماد الشهادة المختارة للعرض العام قبل الحفظ.");
       await saveCoursePackage({
         operation: "upsert",
         course: data,
         ...(source ? { original: await filePackage(source) } : {}),
         ...(copy ? { public_copy: await filePackage(copy) } : {}),
         privacy_reviewed: reviewed,
-        publish_original: publishOriginal,
+        publish_original: shouldPublishOriginal,
         withdraw_document: withdraw,
       });
       await refresh();
@@ -100,6 +107,51 @@ export function CourseManager() {
       setMessage("حُفظت الدورة ووثائقها، مع الاحتفاظ بالنسخة السابقة.");
     } catch (error) {
       setMessage(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function publishOriginalFor(course: Course) {
+    setBusy(true);
+    setMessage(`جارٍ نشر الشهادة الأصلية لدورة «${course.title}»…`);
+    try {
+      await publishOriginalCourse(course);
+      await refresh();
+      if (editing?.id === course.id) edit(null);
+      setMessage(
+        `نُشرت الشهادة الأصلية (برقم الهوية) لدورة «${course.title}» مع حفظ النسخة السابقة.`,
+      );
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function publishAllOriginals() {
+    const targets = coursesPendingOriginalPublish(rows);
+    if (!targets.length) return;
+    setBusy(true);
+    let updated = 0;
+    const failed: string[] = [];
+    try {
+      for (const course of targets) {
+        setMessage(
+          `جارٍ نشر الشهادات الأصلية (برقم الهوية): ${updated + failed.length + 1} من ${targets.length}…`,
+        );
+        try {
+          await publishOriginalCourse(course);
+          updated++;
+        } catch (e) {
+          failed.push(`${course.title}: ${errorText(e)}`);
+        }
+      }
+      await refresh();
+      if (editing) edit(null);
+      setMessage(
+        failed.length
+          ? `تم نشر الشهادات الأصلية لـ ${updated} دورة، وتعذّر تحديث ${failed.length}: ${failed[0]}`
+          : `تم نشر الشهادات الأصلية (برقم الهوية) لـ ${updated} دورة بنجاح مع حفظ النسخ السابقة.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -143,6 +195,30 @@ export function CourseManager() {
         يمكنك إرسال الشهادة في محادثتك لإضافتها. هذه المساحة لتعديل البيانات أو إرفاق الوثائق عند
         الحاجة. الملفات المدعومة: PDF وJPG وPNG وWebP، بحد أقصى 20 ميجابايت للملف.
       </p>
+      {rows.length > 0 && (
+        <div className="course-originals-banner">
+          {pendingOriginals.length > 0 ? (
+            <>
+              <p>
+                توجد <strong>{pendingOriginals.length}</strong> دورة نشطة تعرض حاليًا نسخة عرض
+                منفصلة/مغبّشة بدلًا من الشهادة الأصلية المحفوظة (التي تتضمن رقم الهوية).
+              </p>
+              <button
+                type="button"
+                className="folio-primary"
+                disabled={busy}
+                onClick={publishAllOriginals}
+              >
+                {busy
+                  ? "جارٍ تحديث الشهادات…"
+                  : `نشر الشهادات الأصلية برقم الهوية لجميع الدورات (${pendingOriginals.length})`}
+              </button>
+            </>
+          ) : (
+            <p>جميع الدورات النشطة التي تتوفر لها شهادة أصلية تعرض النسخة الأصلية حاليًا.</p>
+          )}
+        </div>
+      )}
       {message && <p role="status">{message}</p>}
       <form onSubmit={save}>
         <h3>{editing ? "تعديل الدورة" : "إضافة دورة"}</h3>
@@ -195,7 +271,7 @@ export function CourseManager() {
           </label>
         </div>
         <label>
-          الشهادة الأصلية — تحفظ خاصة
+          الشهادة الأصلية
           <input
             type="file"
             accept="application/pdf,image/jpeg,image/png,image/webp"
@@ -203,16 +279,19 @@ export function CourseManager() {
           />
         </label>
         <label>
-          نسخة مناسبة للنشر بعد إخفاء البيانات الحساسة
+          نسخة عرض بديلة (اختياري)
           <input
             type="file"
             accept="application/pdf,image/jpeg,image/png,image/webp"
             ref={publicCopy}
+            onChange={(e) => {
+              if (e.target.files?.length) setPublishOriginal(false);
+            }}
           />
         </label>
         <p className="course-editor-notice">
-          رفع الملف لا يخفي بياناته تلقائيًا. أرفق نسخة منقحة، أو انشر الأصل فقط إذا كان مناسبًا
-          للمشاهدة العامة.
+          الافتراضي المعتمد هو نشر الشهادة الأصلية كما هي (برقم الهوية ظاهرًا). لا ترفع نسخة عرض
+          بديلة إلا إذا رغبت في استبدال نسخة العرض لدورة محددة.
         </p>
         <label className="course-editor-check">
           <input
@@ -220,7 +299,7 @@ export function CourseManager() {
             checked={publishOriginal}
             onChange={(e) => setPublishOriginal(e.target.checked)}
           />{" "}
-          استخدام الشهادة الأصلية كنسخة للعرض العام
+          استخدام الشهادة الأصلية كنسخة للعرض العام (برقم الهوية)
         </label>
         <label className="course-editor-check">
           <input
@@ -228,7 +307,7 @@ export function CourseManager() {
             checked={reviewed}
             onChange={(e) => setReviewed(e.target.checked)}
           />{" "}
-          راجعت وثيقة النشر وأزلت الهوية ورقم الموظف والتواصل ورموز التحقق الحساسة إن وجدت
+          أؤكد اعتماد وثيقة الشهادة المختارة للعرض العام في ملف الإنجاز
         </label>
         <label className="course-editor-check">
           <input
@@ -257,26 +336,41 @@ export function CourseManager() {
           </button>
         )}
       </form>
-      {rows.map((course) => (
-        <div className="course-admin-row" key={course.id}>
-          <strong>{course.title}</strong>
-          <small>
-            {course.archived ? "مؤرشفة" : course.is_public ? "متاحة للزوار" : "خاصة"} · النسخة{" "}
-            {course.version}
-          </small>
-          <button disabled={busy} onClick={() => edit(course)}>
-            تعديل
-          </button>
-          <button disabled={busy} onClick={() => archive(course)}>
-            {course.archived ? "استرجاع" : "أرشفة"}
-          </button>
-          {course.original_document && (
-            <button disabled={busy} onClick={() => download(course.original_document!)}>
-              تنزيل الأصل
+      {rows.map((course) => {
+        const usesOriginal = courseUsesOriginal(course);
+        const canPublishOriginal =
+          !course.archived && Boolean(course.original_document) && !usesOriginal;
+        const docStatus = usesOriginal
+          ? "تعرض الشهادة الأصلية"
+          : course.document
+            ? "تعرض نسخة عرض منفصلة"
+            : "دون وثيقة عرض";
+        return (
+          <div className="course-admin-row" key={course.id}>
+            <strong>{course.title}</strong>
+            <small>
+              {course.archived ? "مؤرشفة" : course.is_public ? "متاحة للزوار" : "خاصة"} ·{" "}
+              {docStatus} · النسخة {course.version}
+            </small>
+            <button disabled={busy} onClick={() => edit(course)}>
+              تعديل
             </button>
-          )}
-        </div>
-      ))}
+            {canPublishOriginal && (
+              <button disabled={busy} onClick={() => publishOriginalFor(course)}>
+                نشر الأصل (برقم الهوية)
+              </button>
+            )}
+            <button disabled={busy} onClick={() => archive(course)}>
+              {course.archived ? "استرجاع" : "أرشفة"}
+            </button>
+            {course.original_document && (
+              <button disabled={busy} onClick={() => download(course.original_document!)}>
+                تنزيل الأصل
+              </button>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

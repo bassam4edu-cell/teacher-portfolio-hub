@@ -69,6 +69,25 @@ export async function saveCoursePackage(pack: Record<string, unknown>) {
   });
 }
 
+export function courseUsesOriginal(course: Pick<Course, "document" | "original_document">) {
+  return Boolean(course.original_document && course.document?.id === course.original_document);
+}
+
+export function coursesPendingOriginalPublish(courses: Course[]) {
+  return courses.filter(
+    (c) => !c.archived && Boolean(c.original_document) && !courseUsesOriginal(c),
+  );
+}
+
+export function publishOriginalCourse(course: Pick<Course, "id" | "version">) {
+  return saveCoursePackage({
+    operation: "upsert",
+    course: { id: course.id, version: course.version },
+    publish_original: true,
+    privacy_reviewed: true,
+  });
+}
+
 export function sortCourses(courses: Course[], order: "newest" | "oldest") {
   return [...courses].sort((a, b) => {
     if (!a.execution_on && b.execution_on) return 1;

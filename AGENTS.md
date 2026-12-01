@@ -33,4 +33,4 @@ use the editor.
 
 Before creating or editing any teacher report, read `docs/REPORT-CONVENTIONS.md` and follow the owner's saved preferences. Titles, objectives, and execution descriptions are strategy-centered and general; original photographs are supporting evidence, not the outline for the prose. Preserve provenance and do not invent execution details or outcomes. Update content through the integration API with version history; do not modify the approved report layout for content edits.
 
-For future course certificates, follow the owner's identity-only blur preference in `docs/COURSES.md`: retain originals privately and publish a separate display copy with only the identity number blurred. Do not replace the blur with an opaque block or alter other certificate content without direction.
+For course certificates, follow the owner's updated preference in `docs/COURSES.md` (2026-12-01): display the original training course certificates directly with the identity number visible (`publish_original: true` with `privacy_reviewed: true`), without blurring or obscuring the identity number unless directed otherwise.

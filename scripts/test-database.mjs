@@ -666,16 +666,46 @@ try {
   await pg.exec("reset role");
 }
 await asUser(owner, async () => {
-  await courseCall({
-    schema_version: 1,
-    request_id: "course-restore-test-001",
-    operation: "restore",
-    course: { id: courseId, version: courseVersion },
-  });
+  courseVersion = (
+    await courseCall({
+      schema_version: 1,
+      request_id: "course-restore-test-001",
+      operation: "restore",
+      course: { id: courseId, version: courseVersion },
+    })
+  ).version;
   ok(
     (await scalar("select jsonb_array_length(portfolio_courses_view()) as n")).n === 1,
     "Owner can restore the archived course",
   );
+  courseVersion = (
+    await courseCall({
+      schema_version: 1,
+      request_id: "course-publish-original-001",
+      operation: "upsert",
+      course: { id: courseId, version: courseVersion },
+      publish_original: true,
+      privacy_reviewed: true,
+    })
+  ).version;
+  const ownerList = (await scalar("select portfolio_courses_view(true) as r")).r;
+  ok(
+    ownerList[0].document.id === ownerList[0].original_document &&
+      ownerList[0].title === coursePack.course.title &&
+      ownerList[0].duration_value === coursePack.course.duration_value,
+    "Owner can switch a course to publish its stored original without altering metadata",
+  );
 });
+await pg.exec("set role anon");
+try {
+  const list = (await scalar("select portfolio_courses_view() as r")).r;
+  const file = (await scalar("select portfolio_course_document($1) as r", [list[0].document.id])).r;
+  ok(
+    file.base64 === coursePack.original.base64,
+    "Public certificate endpoint serves the original certificate once publish_original is enabled",
+  );
+} finally {
+  await pg.exec("reset role");
+}
 await pg.close();
 console.log(`\n${checks} isolated database/security checks passed. Production database untouched.`);
