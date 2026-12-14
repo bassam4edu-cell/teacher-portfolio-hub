@@ -9,8 +9,16 @@ import {
 } from "./gemini-assistant";
 import { kinds } from "./model";
 
-const GEMINI_MODEL = "gemini-2.5-flash";
-const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
+];
+
+function geminiModelUrl(model: string) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+}
 
 function reportSystemPrompt() {
   const kindList = Object.entries(kinds)
@@ -64,7 +72,7 @@ function courseSystemPrompt() {
 
 export async function generatePortfolioDraft(input: GeminiDraftInput): Promise<GeminiDraftResult> {
   // Uses the owner's own Google AI Studio key stored in Lovable Secrets — never deducts Lovable AI credits.
-  const apiKey = process.env["GEMINI_API_KEY"];
+  const apiKey = process.env["GEMINI_API_KEY"]?.trim();
   if (!apiKey) {
     throw new Error(
       "لم يُضف مفتاح Google Gemini بعد. أنشئ مفتاحًا من aistudio.google.com/apikey ثم أضفه في Secrets داخل Lovable باسم GEMINI_API_KEY.",
@@ -86,52 +94,85 @@ export async function generatePortfolioDraft(input: GeminiDraftInput): Promise<G
     ...input.images.map((url) => ({ inlineData: parseImageDataUrl(url) })),
   ];
 
-  const response = await fetch(GEMINI_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
+  const requestBody = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: input.mode === "report" ? reportSystemPrompt() : courseSystemPrompt() }],
     },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: input.mode === "report" ? reportSystemPrompt() : courseSystemPrompt() }],
-      },
-      contents: [{ role: "user", parts }],
-      generationConfig: {
-        temperature: input.mode === "course" ? 0.1 : 0.4,
-        responseMimeType: "application/json",
-      },
-    }),
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      responseMimeType: "application/json",
+    },
   });
 
-  if (!response.ok) {
-    if (response.status === 400 || response.status === 401 || response.status === 403) {
+  const configured = process.env["GEMINI_MODEL"]?.trim();
+  const models = configured
+    ? [configured, ...DEFAULT_GEMINI_MODELS.filter((m) => m !== configured)]
+    : DEFAULT_GEMINI_MODELS;
+
+  let lastStatus = 0;
+  let lastReason = "";
+
+  for (const model of models) {
+    const response = await fetch(geminiModelUrl(model), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: requestBody,
+    });
+
+    if (response.ok) {
+      const payload = (await response.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        }>;
+      };
+      const content = payload.candidates?.[0]?.content?.parts
+        ?.filter((part) => !part.thought)
+        .map((part) => part.text ?? "")
+        .join("")
+        .trim();
+
+      if (!content) {
+        throw new Error("لم يرجع Gemini نتيجة. أعد المحاولة أو أضف ملاحظة أوضح.");
+      }
+
+      if (input.mode === "report") {
+        return { mode: "report", draft: parseGeminiJson(content, reportDraftSchema) };
+      }
+      return { mode: "course", draft: parseGeminiJson(content, courseDraftSchema) };
+    }
+
+    lastStatus = response.status;
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string } };
+      lastReason = errJson.error?.message?.slice(0, 140) ?? "";
+    } catch {
+      lastReason = "";
+    }
+
+    if (response.status === 401 || response.status === 403) {
       throw new Error(
         "مفتاح GEMINI_API_KEY غير صالح أو غير مفعّل في حساب Google AI Studio. تحقق منه في Secrets داخل Lovable.",
       );
     }
-    if (response.status === 429) {
-      throw new Error("تم الوصول للحد المؤقت لطلبات Gemini المجانية. انتظر دقيقة ثم أعد المحاولة.");
+
+    // Retry the next active free-tier model when a model ID is unavailable (404) or rate-limited (429).
+    if (response.status === 404 || response.status === 429 || response.status === 503) {
+      continue;
     }
-    throw new Error(`تعذر الاتصال بـ Google Gemini (رمز الخطأ ${response.status}). أعد المحاولة.`);
+
+    throw new Error(
+      `تعذر الاتصال بـ Google Gemini (رمز الخطأ ${response.status})${lastReason ? `: ${lastReason}` : ""}.`,
+    );
   }
 
-  const payload = (await response.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const content = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? "")
-    .join("")
-    .trim();
-
-  if (!content) {
-    throw new Error("لم يرجع Gemini نتيجة. أعد المحاولة أو أضف ملاحظة أوضح.");
+  if (lastStatus === 429) {
+    throw new Error("تم الوصول للحد المؤقت لطلبات Gemini المجانية. انتظر دقيقة ثم أعد المحاولة.");
   }
 
-  if (input.mode === "report") {
-    return { mode: "report", draft: parseGeminiJson(content, reportDraftSchema) };
-  }
-  return { mode: "course", draft: parseGeminiJson(content, courseDraftSchema) };
+  throw new Error(
+    `تعذر الاتصال بنماذج Google Gemini المتاحة (رمز الخطأ ${lastStatus})${lastReason ? `: ${lastReason}` : ""}.`,
+  );
 }
