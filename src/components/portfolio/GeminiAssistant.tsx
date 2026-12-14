@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -14,9 +15,10 @@ import {
   publishAssistedCourse,
   publishAssistedReport,
   type CourseDraft,
+  type GeminiConnectionDiagnostics,
   type ReportDraft,
 } from "@/lib/portfolio/gemini-assistant";
-import { draftWithGemini } from "@/lib/portfolio/gemini-assistant.functions";
+import { checkGeminiConnection, draftWithGemini } from "@/lib/portfolio/gemini-assistant.functions";
 import { criterionNames, kinds, todayRiyadh, type Kind } from "@/lib/portfolio/model";
 import "./gemini-assistant.css";
 
@@ -41,6 +43,8 @@ export function GeminiAssistant({
   const [courseDraft, setCourseDraft] = useState<CourseDraft | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [diag, setDiag] = useState<GeminiConnectionDiagnostics | null>(null);
   const [error, setError] = useState("");
   const [published, setPublished] = useState<{ label: string; href: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -186,21 +190,61 @@ export function GeminiAssistant({
     }
   }
 
+  async function runConnectionCheck() {
+    setChecking(true);
+    setError("");
+    try {
+      setDiag(await checkGeminiConnection());
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setChecking(false);
+    }
+  }
+
   const busy = drafting || publishing;
 
   return (
     <section className="gemini-assistant" aria-label="مساعد Gemini للتقارير والدورات">
       <div className="gemini-header">
-        <span className="gemini-badge">
-          <Sparkles size={16} />
-          مدعوم بـ Gemini
-        </span>
+        <div className="gemini-header-top">
+          <span className="gemini-badge">
+            <Sparkles size={16} />
+            مدعوم بـ Gemini
+          </span>
+          <button
+            type="button"
+            className="gemini-check-btn"
+            disabled={busy || checking}
+            onClick={() => void runConnectionCheck()}
+          >
+            <Activity size={15} />
+            {checking ? "جارٍ فحص الاتصال…" : "فحص اتصال Gemini"}
+          </button>
+        </div>
         <h2>مساعد إعداد التقارير والدورات</h2>
         <p>
           ارفع صور الحصة أو شهادة الدورة، وسيصيغ لك Gemini المسودة كاملة وفق أسلوبك المعتمد، ثم
           تراجعها وتنشرها في موقعك بضغطة زر.
         </p>
       </div>
+
+      {diag && (
+        <div
+          className={`gemini-alert ${diag.ok ? "gemini-alert-success" : "gemini-alert-error"}`}
+          role="status"
+        >
+          <div>
+            <strong>{diag.summaryArabic}</strong>
+            {diag.keyHint && <div className="gemini-diag-meta">المفتاح: {diag.keyHint}</div>}
+            {diag.detail && (
+              <div className="gemini-diag-detail" dir="auto">
+                {diag.detail}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="gemini-modes" role="tablist" aria-label="نوع المحتوى">
         <button

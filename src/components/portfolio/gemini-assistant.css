@@ -499,9 +499,58 @@
   direction: ltr;
   display: inline-block;
 }
+.gemini-header-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.gemini-header-top .gemini-badge {
+  margin-bottom: 0;
+}
+.gemini-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #15445a;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gemini-diag-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.gemini-diag-detail {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(21, 68, 90, 0.14);
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-word;
+}
+.owner-kpis-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 860px) {
+  .owner-kpis-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 700px) {
   .gemini-modes,
   .owner-kpis,
+  .owner-kpis-4,
   .owner-criteria-grid {
     grid-template-columns: 1fr;
   }

@@ -56,6 +56,7 @@ export default {
         return await handleTelegramWebhook(
           request,
           ctx as { waitUntil?: (promise: Promise<unknown>) => void } | undefined,
+          env && typeof env === "object" ? (env as Record<string, unknown>) : undefined,
         );
       }
       const handler = await getServerEntry();

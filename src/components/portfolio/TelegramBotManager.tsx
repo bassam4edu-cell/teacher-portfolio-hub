@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, RefreshCw, Send } from "lucide-react";
+import { Activity, CheckCircle2, ExternalLink, RefreshCw, Send } from "lucide-react";
 import { errorText } from "@/lib/portfolio/api";
+import type { GeminiConnectionDiagnostics } from "@/lib/portfolio/gemini-assistant";
+import { checkGeminiConnection } from "@/lib/portfolio/gemini-assistant.functions";
 import {
   connectTelegramWebhook,
   getTelegramBotStatus,
@@ -11,6 +13,8 @@ export function TelegramBotManager() {
   const [status, setStatus] = useState<TelegramBotStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [checkingGemini, setCheckingGemini] = useState(false);
+  const [geminiDiag, setGeminiDiag] = useState<GeminiConnectionDiagnostics | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -49,6 +53,18 @@ export function TelegramBotManager() {
     }
   }
 
+  async function runGeminiTest() {
+    setCheckingGemini(true);
+    setError("");
+    try {
+      setGeminiDiag(await checkGeminiConnection());
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setCheckingGemini(false);
+    }
+  }
+
   const expectedWebhook =
     typeof window !== "undefined" ? `${window.location.origin}/api/telegram` : "/api/telegram";
   const isConnected = Boolean(status?.webhookUrl && status.webhookUrl === expectedWebhook);
@@ -81,7 +97,7 @@ export function TelegramBotManager() {
         status && (
           <div className="gemini-step-card">
             <h3>حالة الربط الحالية</h3>
-            <div className="owner-kpis">
+            <div className="owner-kpis owner-kpis-4">
               <div className={`owner-kpi-card ${status.hasToken ? "" : "is-warning"}`}>
                 <strong>{status.hasToken ? "موجود" : "ناقص"}</strong>
                 <span>رمز البوت (TELEGRAM_BOT_TOKEN)</span>
@@ -89,6 +105,10 @@ export function TelegramBotManager() {
               <div className={`owner-kpi-card ${status.hasOwnerId ? "" : "is-warning"}`}>
                 <strong>{status.hasOwnerId ? "محمي" : "ناقص"}</strong>
                 <span>رقم حسابك (TELEGRAM_OWNER_ID)</span>
+              </div>
+              <div className={`owner-kpi-card ${status.hasGeminiKey ? "" : "is-warning"}`}>
+                <strong>{status.hasGeminiKey ? "موجود" : "ناقص"}</strong>
+                <span>مفتاح Gemini (GEMINI_API_KEY)</span>
               </div>
               <div className={`owner-kpi-card ${isConnected ? "" : "is-warning"}`}>
                 <strong>{isConnected ? "متصل" : "غير مفعّل"}</strong>
@@ -111,6 +131,25 @@ export function TelegramBotManager() {
               </div>
             )}
 
+            {geminiDiag && (
+              <div
+                className={`gemini-alert ${geminiDiag.ok ? "gemini-alert-success" : "gemini-alert-error"}`}
+                role="status"
+              >
+                <div>
+                  <strong>{geminiDiag.summaryArabic}</strong>
+                  {geminiDiag.keyHint && (
+                    <div className="gemini-diag-meta">المفتاح: {geminiDiag.keyHint}</div>
+                  )}
+                  {geminiDiag.detail && (
+                    <div className="gemini-diag-detail" dir="auto">
+                      {geminiDiag.detail}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="owner-form-actions">
               <button
                 type="button"
@@ -124,6 +163,14 @@ export function TelegramBotManager() {
                   : isConnected
                     ? "إعادة ربط وتحديث البوت"
                     : "تفعيل وربط بوت تيليجرام الآن"}
+              </button>
+              <button
+                type="button"
+                disabled={busy || checkingGemini}
+                onClick={() => void runGeminiTest()}
+              >
+                <Activity size={15} />
+                {checkingGemini ? "جارٍ فحص Gemini…" : "فحص اتصال Gemini"}
               </button>
               <button type="button" disabled={busy || loading} onClick={() => void refresh()}>
                 <RefreshCw size={15} />
@@ -164,7 +211,8 @@ export function TelegramBotManager() {
         <p className="course-editor-notice">
           طريقة الاستخدام اليومية داخل تيليجرام: أرسل أي <strong>صورة حصة</strong> (مع سطر اختياري)
           لإعداد تقرير شاهد، أو أرسل <strong>ملف PDF لشهادة دورة</strong> لإضافتها فورًا، أو أرسل{" "}
-          <code>النواقص</code> لمعرفة العناصر الفارغة في ملفك.
+          <code>النواقص</code> لمعرفة العناصر الفارغة في ملفك، أو أرسل <code>فحص</code> لاختبار
+          اتصال Gemini مباشرة.
         </p>
       </div>
     </section>

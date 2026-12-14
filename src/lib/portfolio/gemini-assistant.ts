@@ -55,6 +55,19 @@ export type CourseDraft = z.infer<typeof courseDraftSchema>;
 export type GeminiDraftResult =
   { mode: "report"; draft: ReportDraft } | { mode: "course"; draft: CourseDraft };
 
+export type GeminiConnectionDiagnostics = {
+  ok: boolean;
+  hasKey: boolean;
+  keyHint: string;
+  workingModel: string;
+  availableModels: string[];
+  latencyMs: number;
+  httpStatus: number;
+  summaryArabic: string;
+  detail: string;
+  attempts: string[];
+};
+
 export function parseGeminiJson<S extends z.ZodTypeAny>(raw: string, schema: S): z.output<S> {
   const cleaned = raw
     .trim()

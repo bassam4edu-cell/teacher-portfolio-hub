@@ -94,3 +94,121 @@ describe("Gemini assistant schemas and JSON parsing", () => {
     expect(() => parseImageDataUrl("data:text/html;base64,PGh0bWw+")).toThrow();
   });
 });
+
+describe("Gemini server model discovery, sanitization, and diagnostics", () => {
+  it("filters out non-text models and prioritizes fast free-tier Flash models", async () => {
+    const { pickDiscoverableGeminiModels } =
+      await import("@/lib/portfolio/gemini-assistant.server");
+    const picked = pickDiscoverableGeminiModels([
+      { name: "models/gemini-3.8-flash-tts", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-3.1-flash-image", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
+      { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-3.8-live", supportedGenerationMethods: ["bidiGenerateContent"] },
+    ]);
+    expect(picked).toEqual(["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]);
+  });
+
+  it("strips accidental quotes from Secrets and never leaks API keys in errors", async () => {
+    const { classifyGeminiFailure, maskApiKey, readServerEnv, sanitizeGoogleError } =
+      await import("@/lib/portfolio/gemini-assistant.server");
+
+    expect(
+      readServerEnv("FAKE_SECRET_TEST", { FAKE_SECRET_TEST: '  "AIzaTestKey1234567890"  ' }),
+    ).toBe("AIzaTestKey1234567890");
+    expect(maskApiKey("AIzaSy1234567890abcd")).toBe("AIza…abcd (20 حرفًا)");
+    expect(sanitizeGoogleError("Invalid key AIzaSySECRETVALUE1234567890 in header")).not.toContain(
+      "SECRETVALUE",
+    );
+
+    const leaked = classifyGeminiFailure({
+      status: 403,
+      googleReason: "Your API key was reported as leaked. Please use another API key.",
+      attempts: ["gemini-3.5-flash-lite: 403"],
+    });
+    expect(leaked.summaryArabic).toContain("ظهر علنًا");
+
+    const freeTier = classifyGeminiFailure({
+      status: 403,
+      googleReason: "Free tier is not available for this project.",
+      attempts: ["gemini-3.5-flash-lite: 403"],
+    });
+    expect(freeTier.summaryArabic).toContain("الخطة المجانية");
+  });
+
+  it("falls back across 503/404 responses and succeeds via dynamic model discovery", async () => {
+    const { generatePortfolioDraft } = await import("@/lib/portfolio/gemini-assistant.server");
+    const originalFetch = globalThis.fetch;
+    const calledUrls: string[] = [];
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calledUrls.push(url);
+
+      if (url.includes("/v1beta/models?pageSize=100")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: "models/gemini-custom-flash-exp",
+                supportedGenerationMethods: ["generateContent"],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url.includes("gemini-custom-flash-exp:generateContent")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        title: "توظيف استراتيجية التعلم التعاوني",
+                        criterion: 4,
+                        kind: "strategy",
+                        classification_reason: "تنويع استراتيجيات التدريس",
+                        description: "تقوم الاستراتيجية على العمل الجماعي المنظم بين الطلاب.",
+                        objectives: ["تعزيز المشاركة الصفية"],
+                        place: "غرفة الصف",
+                        execution_on: "",
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      return new Response(JSON.stringify({ error: { message: "Model overloaded" } }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const result = await generatePortfolioDraft(
+        { mode: "report", note: "التعلم التعاوني", images: [] },
+        [],
+        { GEMINI_API_KEY: "AIzaSyTestFallbackKey12345678" },
+      );
+      expect(result.mode).toBe("report");
+      expect(result.draft.title).toBe("توظيف استراتيجية التعلم التعاوني");
+      expect(calledUrls.some((u) => u.includes("/v1beta/models?pageSize=100"))).toBe(true);
+      expect(calledUrls.some((u) => u.includes("gemini-custom-flash-exp:generateContent"))).toBe(
+        true,
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

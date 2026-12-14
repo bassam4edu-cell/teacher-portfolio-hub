@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { generatePortfolioDraft } from "./gemini-assistant.server";
+import {
+  generatePortfolioDraft,
+  readServerEnv,
+  testGeminiConnection,
+} from "./gemini-assistant.server";
 import {
   criterionNames,
   defaultSettings,
@@ -270,7 +274,12 @@ async function handleStatusCommand(token: string, chatId: number) {
   });
 }
 
-async function handleMediaMessage(token: string, msg: TelegramMessage, origin: string) {
+async function handleMediaMessage(
+  token: string,
+  msg: TelegramMessage,
+  origin: string,
+  env?: Record<string, unknown>,
+) {
   const chatId = msg.chat.id;
   const caption = (msg.caption ?? "").trim();
 
@@ -300,9 +309,11 @@ async function handleMediaMessage(token: string, msg: TelegramMessage, origin: s
   const file = await downloadTelegramFile(token, fileId, fallbackMime, fallbackName);
   const effectiveMode = file.mime === "application/pdf" ? "course" : intent;
 
-  const result = await generatePortfolioDraft({ mode: effectiveMode, note: caption, images: [] }, [
-    { mimeType: file.mime, data: file.base64 },
-  ]);
+  const result = await generatePortfolioDraft(
+    { mode: effectiveMode, note: caption, images: [] },
+    [{ mimeType: file.mime, data: file.base64 }],
+    env,
+  );
 
   if (result.mode === "report") {
     const draft = result.draft;
@@ -601,8 +612,37 @@ async function handleCallback(token: string, query: TelegramCallbackQuery, origi
   }
 }
 
-async function processUpdate(token: string, update: TelegramUpdate, origin: string) {
-  const ownerIdRaw = process.env["TELEGRAM_OWNER_ID"]?.trim() ?? "";
+async function handleGeminiTestCommand(
+  token: string,
+  chatId: number,
+  env?: Record<string, unknown>,
+) {
+  await sendTelegramMessage(token, chatId, "🔍 جارٍ فحص اتصال Google Gemini…");
+  const diag = await testGeminiConnection(env);
+  if (diag.ok) {
+    const lines = [
+      `✅ ${diag.summaryArabic}`,
+      diag.keyHint ? `🔑 المفتاح: ${diag.keyHint}` : "",
+      diag.detail ? `📋 ${diag.detail}` : "",
+    ].filter(Boolean);
+    await sendTelegramMessage(token, chatId, lines.join("\n"));
+    return;
+  }
+  const lines = [
+    `❌ مشكلة في اتصال Gemini:\n${diag.summaryArabic}`,
+    diag.keyHint ? `🔑 المفتاح: ${diag.keyHint}` : "",
+    diag.detail ? `ℹ️ التفاصيل التقنية:\n${diag.detail}` : "",
+  ].filter(Boolean);
+  await sendTelegramMessage(token, chatId, lines.join("\n\n"));
+}
+
+async function processUpdate(
+  token: string,
+  update: TelegramUpdate,
+  origin: string,
+  env?: Record<string, unknown>,
+) {
+  const ownerIdRaw = readServerEnv("TELEGRAM_OWNER_ID", env);
   const allowedIds = new Set(
     ownerIdRaw
       .split(",")
@@ -650,12 +690,17 @@ async function processUpdate(token: string, update: TelegramUpdate, origin: stri
     if (!msg) return;
 
     if (msg.photo?.length || msg.document) {
-      await handleMediaMessage(token, msg, origin);
+      await handleMediaMessage(token, msg, origin, env);
       return;
     }
 
     if (text === "/status" || text === "النواقص" || text === "الحالة") {
       await handleStatusCommand(token, chatId);
+      return;
+    }
+
+    if (text === "/test" || text === "/gemini" || text === "فحص" || text === "اختبار") {
+      await handleGeminiTestCommand(token, chatId, env);
       return;
     }
 
@@ -665,9 +710,10 @@ async function processUpdate(token: string, update: TelegramUpdate, origin: stri
       [
         "👋 أهلًا بك في بوت ملف الإنجاز المهني!",
         "",
-        "• لإضافة **تقرير شاهد صفي**: أرسل صورة الحصة (مع ملاحظة قصيرة اختيارية).",
-        "• لإضافة **دورة تدريبية**: أرسل ملف PDF للشهادة (أو صورة الشهادة واكتب «دورة» في الوصف).",
+        "• لإضافة تقرير شاهد صفي: أرسل صورة الحصة (مع ملاحظة قصيرة اختيارية).",
+        "• لإضافة دورة تدريبية: أرسل ملف PDF للشهادة (أو صورة الشهادة واكتب «دورة» في الوصف).",
         "• لمعرفة العناصر الناقصة في ملفك: أرسل /status أو كلمة «النواقص».",
+        "• لفحص اتصال Gemini ومعرفة أي مشكلة: أرسل /test أو كلمة «فحص».",
       ].join("\n"),
     );
   } catch (err) {
@@ -679,13 +725,17 @@ async function processUpdate(token: string, update: TelegramUpdate, origin: stri
 export async function handleTelegramWebhook(
   request: Request,
   ctx?: ExecutionCtx,
+  env?: Record<string, unknown>,
 ): Promise<Response> {
-  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
+  const token = readServerEnv("TELEGRAM_BOT_TOKEN", env);
   if (!token) {
     return new Response("Telegram bot is not configured", { status: 503 });
   }
 
-  const expectedSecret = await deriveWebhookSecret(token, process.env["TELEGRAM_WEBHOOK_SECRET"]);
+  const expectedSecret = await deriveWebhookSecret(
+    token,
+    readServerEnv("TELEGRAM_WEBHOOK_SECRET", env),
+  );
   const receivedSecret = request.headers.get("x-telegram-bot-api-secret-token") ?? "";
   if (!constantTimeEqual(receivedSecret, expectedSecret)) {
     return new Response("Forbidden", { status: 403 });
@@ -699,7 +749,7 @@ export async function handleTelegramWebhook(
   }
 
   const origin = new URL(request.url).origin;
-  const work = processUpdate(token, update, origin).catch((err) => {
+  const work = processUpdate(token, update, origin, env).catch((err) => {
     console.error("[TelegramBot]", err);
   });
 
@@ -716,9 +766,9 @@ export async function handleTelegramWebhook(
 }
 
 export async function getTelegramBotStatusServer() {
-  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim() ?? "";
-  const ownerId = process.env["TELEGRAM_OWNER_ID"]?.trim() ?? "";
-  const hasGeminiKey = Boolean(process.env["GEMINI_API_KEY"]?.trim());
+  const token = readServerEnv("TELEGRAM_BOT_TOKEN");
+  const ownerId = readServerEnv("TELEGRAM_OWNER_ID");
+  const hasGeminiKey = Boolean(readServerEnv("GEMINI_API_KEY"));
 
   if (!token) {
     return {
@@ -757,7 +807,7 @@ export async function getTelegramBotStatusServer() {
 }
 
 export async function registerTelegramWebhookServer(origin: string) {
-  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
+  const token = readServerEnv("TELEGRAM_BOT_TOKEN");
   if (!token) {
     throw new Error("أضف TELEGRAM_BOT_TOKEN في Secrets داخل Lovable أولًا ثم أعد النشر.");
   }
@@ -766,7 +816,7 @@ export async function registerTelegramWebhookServer(origin: string) {
     throw new Error("يتطلب تيليجرام رابط موقع HTTPS منشور لتفعيل الربط.");
   }
   const webhookUrl = `${cleanOrigin}/api/telegram`;
-  const secretToken = await deriveWebhookSecret(token, process.env["TELEGRAM_WEBHOOK_SECRET"]);
+  const secretToken = await deriveWebhookSecret(token, readServerEnv("TELEGRAM_WEBHOOK_SECRET"));
 
   await telegramApi(token, "setWebhook", {
     url: webhookUrl,
