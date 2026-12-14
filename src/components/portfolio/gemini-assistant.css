@@ -1,0 +1,238 @@
+.owner-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.owner-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--gov-navy, #15445a);
+  cursor: pointer;
+  font: inherit;
+}
+.owner-tabs button.active {
+  background: #15445a;
+  border-color: #15445a;
+  color: #fff;
+}
+.owner-box:has(.gemini-assistant) {
+  max-width: 850px;
+}
+.gemini-assistant {
+  margin-top: 16px;
+  text-align: right;
+}
+.gemini-header {
+  margin-bottom: 18px;
+}
+.gemini-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #e6f3ef;
+  color: #146350;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.gemini-header h2 {
+  margin: 4px 0 6px;
+}
+.gemini-header p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: #5c7670;
+}
+.gemini-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.gemini-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: #15445a;
+  cursor: pointer;
+  font: inherit;
+}
+.gemini-modes button.active {
+  background: #edf7f1;
+  border-color: #078869;
+  color: #0e5a47;
+  font-weight: 600;
+}
+.gemini-step-card {
+  margin: 16px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.gemini-step-card h3 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  color: #15445a;
+}
+.gemini-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 14px 16px;
+  border: 1.5px dashed #8cb8aa;
+  border-radius: 12px;
+  background: #f5faf8;
+  color: #165e4d;
+  cursor: pointer;
+  text-align: center;
+  font-size: 14px;
+}
+.gemini-upload input {
+  display: none;
+}
+.gemini-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.gemini-preview-item {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f7faf9;
+  aspect-ratio: 4 / 3;
+}
+.gemini-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.gemini-preview-pdf {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  color: #15445a;
+  font-size: 11px;
+  text-align: center;
+  word-break: break-word;
+}
+.gemini-preview-item button {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(21, 68, 90, 0.85);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.gemini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.gemini-field input,
+.gemini-field select,
+.gemini-field textarea {
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+}
+.gemini-date-row {
+  display: flex;
+  gap: 8px;
+}
+.gemini-date-row input {
+  flex: 1;
+}
+.gemini-date-row button {
+  white-space: nowrap;
+  padding: 0 12px;
+}
+.gemini-generate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 8px;
+}
+.gemini-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.gemini-alert-error {
+  border: 1px solid #e0bfb7;
+  background: #fdf4f2;
+  color: #8f2d1f;
+}
+.gemini-alert-success {
+  border: 1px solid #b8decb;
+  background: #eef8f3;
+  color: #135946;
+}
+.gemini-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  align-items: center;
+}
+.gemini-success-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #0e5a47;
+  font-weight: 600;
+}
+@media (max-width: 700px) {
+  .gemini-modes {
+    grid-template-columns: 1fr;
+  }
+  .gemini-step-card .two-columns {
+    display: block;
+  }
+}

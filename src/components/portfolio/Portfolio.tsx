@@ -19,6 +19,7 @@ import {
   ArrowRight,
   Compass,
   CircleCheck,
+  Sparkles,
 } from "lucide-react";
 import { db, errorText, loadSimplePortfolio, publicReportAsset, rpc } from "@/lib/portfolio/api";
 import { defaultSettings, days, currentDayRiyadh, type Settings } from "@/lib/portfolio/model";
@@ -29,6 +30,7 @@ import { CourseCertificate } from "./CourseCertificate";
 import { About } from "./About";
 import { Courses } from "./Courses";
 import { CourseManager } from "./CourseManager";
+import { GeminiAssistant } from "./GeminiAssistant";
 import "./design-tokens.css";
 import "./gov-base.css";
 import "./gov-ui.css";
@@ -965,6 +967,7 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [owner, setOwner] = useState(false);
+  const [tab, setTab] = useState<"gemini" | "courses">("gemini");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -980,11 +983,33 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
         </button>
         <ShieldCheck />
         <h1>مساحة المالك</h1>
-        <p>التحديث اليومي يتم من محادثتك مع الإيجنت.</p>
+        <p>أضف التقارير والدورات بمساعدة Gemini أو أدر الدورات المنشورة.</p>
         {owner ? (
           <>
             <p>تم التحقق من حساب المالك.</p>
-            <CourseManager />
+            <div className="owner-tabs" role="tablist" aria-label="أدوات المالك">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "gemini"}
+                className={tab === "gemini" ? "active" : ""}
+                onClick={() => setTab("gemini")}
+              >
+                <Sparkles size={17} />
+                مساعد Gemini
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "courses"}
+                className={tab === "courses" ? "active" : ""}
+                onClick={() => setTab("courses")}
+              >
+                <GraduationCap size={17} />
+                إدارة الدورات
+              </button>
+            </div>
+            {tab === "gemini" ? <GeminiAssistant /> : <CourseManager />}
             <button onClick={() => db.auth.signOut().then(() => setOwner(false))}>
               تسجيل الخروج
             </button>
