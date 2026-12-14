@@ -22,6 +22,7 @@ import {
   Sparkles,
   SlidersHorizontal,
   FolderOpen,
+  Send,
 } from "lucide-react";
 import { db, errorText, loadSimplePortfolio, publicReportAsset, rpc } from "@/lib/portfolio/api";
 import { defaultSettings, days, currentDayRiyadh, type Settings } from "@/lib/portfolio/model";
@@ -38,6 +39,7 @@ import { OwnerDashboard } from "./OwnerDashboard";
 import { ReportManager } from "./ReportManager";
 import { DocumentManager } from "./DocumentManager";
 import { SiteSettingsManager } from "./SiteSettingsManager";
+import { TelegramBotManager } from "./TelegramBotManager";
 import "./design-tokens.css";
 import "./gov-base.css";
 import "./gov-ui.css";
@@ -970,7 +972,8 @@ function Schedule({ settings: s }: { settings: Settings }) {
     </>
   );
 }
-type OwnerTab = "dashboard" | "gemini" | "reports" | "courses" | "documents" | "settings";
+type OwnerTab =
+  "dashboard" | "gemini" | "telegram" | "reports" | "courses" | "documents" | "settings";
 
 function OwnerAccess({ onBack }: { onBack: () => void }) {
   const [email, setEmail] = useState("");
@@ -1014,7 +1017,8 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
         <ShieldCheck />
         <h1>لوحة إدارة ملف الإنجاز</h1>
         <p>
-          متابعة عناصر الأداء، إعداد التقارير بـ Gemini، وتعديل أو حذف التقارير والدورات والجدول.
+          متابعة عناصر الأداء، إعداد التقارير بـ Gemini أو تيليجرام، وتعديل أو حذف التقارير والدورات
+          والجدول.
         </p>
         {owner ? (
           <>
@@ -1038,6 +1042,16 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
               >
                 <Sparkles size={16} />
                 مساعد Gemini
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "telegram"}
+                className={tab === "telegram" ? "active" : ""}
+                onClick={() => setTab("telegram")}
+              >
+                <Send size={16} />
+                بوت تيليجرام
               </button>
               <button
                 type="button"
@@ -1083,6 +1097,8 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
 
             {tab === "courses" ? (
               <CourseManager />
+            ) : tab === "telegram" ? (
+              <TelegramBotManager />
             ) : tab === "gemini" ? (
               <GeminiAssistant
                 initialCriterion={selectedCriterion}

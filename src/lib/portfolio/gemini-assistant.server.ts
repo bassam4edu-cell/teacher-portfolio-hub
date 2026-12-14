@@ -70,7 +70,10 @@ function courseSystemPrompt() {
 }`;
 }
 
-export async function generatePortfolioDraft(input: GeminiDraftInput): Promise<GeminiDraftResult> {
+export async function generatePortfolioDraft(
+  input: GeminiDraftInput,
+  extraParts: Array<{ mimeType: string; data: string }> = [],
+): Promise<GeminiDraftResult> {
   // Uses the owner's own Google AI Studio key stored in Lovable Secrets — never deducts Lovable AI credits.
   const apiKey = process.env["GEMINI_API_KEY"]?.trim();
   if (!apiKey) {
@@ -87,11 +90,12 @@ export async function generatePortfolioDraft(input: GeminiDraftInput): Promise<G
         : "أعدّ مسودة تقرير شاهد صفي وفق القواعد المعتمدة بناءً على الصور المرفقة كشواهد داعمة للممارسة التعليمية."
       : noteText
         ? `استخرج بيانات الدورة التدريبية بدقة من الشهادة المرفقة وملاحظة المعلم التالية:\n${noteText}`
-        : "استخرج بيانات الدورة التدريبية بدقة من صورة الشهادة المرفقة دون تخمين.";
+        : "استخرج بيانات الدورة التدريبية بدقة من الشهادة المرفقة دون تخمين.";
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
     { text: promptText },
     ...input.images.map((url) => ({ inlineData: parseImageDataUrl(url) })),
+    ...extraParts.map((inlineData) => ({ inlineData })),
   ];
 
   const requestBody = JSON.stringify({
