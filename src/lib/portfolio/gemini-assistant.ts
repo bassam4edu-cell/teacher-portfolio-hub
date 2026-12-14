@@ -79,6 +79,14 @@ export function parseGeminiJson<S extends z.ZodTypeAny>(raw: string, schema: S):
   return result.data;
 }
 
+export function parseImageDataUrl(dataUrl: string): { mimeType: string; data: string } {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) {
+    throw new Error("صيغة الصورة غير صالحة للمعالجة.");
+  }
+  return { mimeType: match[1]!, data: match[2]! };
+}
+
 export function criteriaPromptList() {
   return criterionNames.map((name, i) => `${i + 1}. ${name}`).join("\n");
 }

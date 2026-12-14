@@ -3,6 +3,7 @@ import {
   courseDraftSchema,
   geminiDraftInputSchema,
   parseGeminiJson,
+  parseImageDataUrl,
   reportDraftSchema,
 } from "@/lib/portfolio/gemini-assistant";
 
@@ -71,7 +72,7 @@ describe("Gemini assistant schemas and JSON parsing", () => {
     expect(parsed.date_label).toBe("15/05/1448 هـ");
   });
 
-  it("validates allowed data URL image inputs and rejects non-image payloads", () => {
+  it("validates allowed data URL image inputs and extracts Gemini inlineData parts", () => {
     expect(
       geminiDraftInputSchema.parse({
         mode: "report",
@@ -79,6 +80,10 @@ describe("Gemini assistant schemas and JSON parsing", () => {
         images: ["data:image/jpeg;base64,/9j/4AAQ"],
       }).images,
     ).toHaveLength(1);
+    expect(parseImageDataUrl("data:image/png;base64,iVBORw==")).toEqual({
+      mimeType: "image/png",
+      data: "iVBORw==",
+    });
     expect(() =>
       geminiDraftInputSchema.parse({
         mode: "report",
@@ -86,5 +91,6 @@ describe("Gemini assistant schemas and JSON parsing", () => {
         images: ["https://evil.example/a.jpg"],
       }),
     ).toThrow();
+    expect(() => parseImageDataUrl("data:text/html;base64,PGh0bWw+")).toThrow();
   });
 });

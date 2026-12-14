@@ -2,14 +2,15 @@ import {
   courseDraftSchema,
   criteriaPromptList,
   parseGeminiJson,
+  parseImageDataUrl,
   reportDraftSchema,
   type GeminiDraftInput,
   type GeminiDraftResult,
 } from "./gemini-assistant";
 import { kinds } from "./model";
 
-const LOVABLE_AI_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const GEMINI_MODEL = "google/gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 function reportSystemPrompt() {
   const kindList = Object.entries(kinds)
@@ -62,78 +63,71 @@ function courseSystemPrompt() {
 }
 
 export async function generatePortfolioDraft(input: GeminiDraftInput): Promise<GeminiDraftResult> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
+  // Uses the owner's own Google AI Studio key stored in Lovable Secrets — never deducts Lovable AI credits.
+  const apiKey = process.env["GEMINI_API_KEY"];
   if (!apiKey) {
     throw new Error(
-      "خدمة Gemini غير مفعّلة بعد في إعدادات Lovable (المتغير LOVABLE_API_KEY غير متوفر). اطلب من Lovable تفعيل Lovable AI للمشروع.",
+      "لم يُضف مفتاح Google Gemini بعد. أنشئ مفتاحًا من aistudio.google.com/apikey ثم أضفه في Secrets داخل Lovable باسم GEMINI_API_KEY.",
     );
   }
 
-  const userContent: Array<
-    { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
-  > = [];
-
   const noteText = input.note.trim();
-  if (input.mode === "report") {
-    userContent.push({
-      type: "text",
-      text: noteText
+  const promptText =
+    input.mode === "report"
+      ? noteText
         ? `أعدّ مسودة تقرير شاهد صفي وفق القواعد المعتمدة بناءً على ملاحظة المعلم التالية والصور المرفقة:\n${noteText}`
-        : "أعدّ مسودة تقرير شاهد صفي وفق القواعد المعتمدة بناءً على الصور المرفقة كشواهد داعمة للممارسة التعليمية.",
-    });
-  } else {
-    userContent.push({
-      type: "text",
-      text: noteText
+        : "أعدّ مسودة تقرير شاهد صفي وفق القواعد المعتمدة بناءً على الصور المرفقة كشواهد داعمة للممارسة التعليمية."
+      : noteText
         ? `استخرج بيانات الدورة التدريبية بدقة من الشهادة المرفقة وملاحظة المعلم التالية:\n${noteText}`
-        : "استخرج بيانات الدورة التدريبية بدقة من صورة الشهادة المرفقة دون تخمين.",
-    });
-  }
+        : "استخرج بيانات الدورة التدريبية بدقة من صورة الشهادة المرفقة دون تخمين.";
 
-  for (const url of input.images) {
-    userContent.push({ type: "image_url", image_url: { url } });
-  }
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+    { text: promptText },
+    ...input.images.map((url) => ({ inlineData: parseImageDataUrl(url) })),
+  ];
 
-  const response = await fetch(LOVABLE_AI_GATEWAY_URL, {
+  const response = await fetch(GEMINI_API_URL, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
     },
     body: JSON.stringify({
-      model: GEMINI_MODEL,
-      temperature: input.mode === "course" ? 0.1 : 0.4,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: input.mode === "report" ? reportSystemPrompt() : courseSystemPrompt(),
-        },
-        { role: "user", content: userContent },
-      ],
+      systemInstruction: {
+        parts: [{ text: input.mode === "report" ? reportSystemPrompt() : courseSystemPrompt() }],
+      },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: input.mode === "course" ? 0.1 : 0.4,
+        responseMimeType: "application/json",
+      },
     }),
   });
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error("مفتاح خدمة Lovable AI غير صالح أو غير مصرح له.");
-    }
-    if (response.status === 402) {
-      throw new Error("نفد رصيد الذكاء الاصطناعي في Lovable. راجع الرصيد في إعدادات المشروع.");
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      throw new Error(
+        "مفتاح GEMINI_API_KEY غير صالح أو غير مفعّل في حساب Google AI Studio. تحقق منه في Secrets داخل Lovable.",
+      );
     }
     if (response.status === 429) {
-      throw new Error("تم تجاوز حد الطلبات مؤقتًا. انتظر قليلًا ثم أعد المحاولة.");
+      throw new Error("تم الوصول للحد المؤقت لطلبات Gemini المجانية. انتظر دقيقة ثم أعد المحاولة.");
     }
-    const detail = await response.text().catch(() => "");
-    throw new Error(`تعذر الاتصال بمساعد Gemini (${response.status}). ${detail.slice(0, 120)}`);
+    throw new Error(`تعذر الاتصال بـ Google Gemini (رمز الخطأ ${response.status}). أعد المحاولة.`);
   }
 
   const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
   };
-  const content = payload.choices?.[0]?.message?.content;
+  const content = payload.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text ?? "")
+    .join("")
+    .trim();
+
   if (!content) {
-    throw new Error("لم يرجع مساعد Gemini نتيجة. أعد المحاولة.");
+    throw new Error("لم يرجع Gemini نتيجة. أعد المحاولة أو أضف ملاحظة أوضح.");
   }
 
   if (input.mode === "report") {
