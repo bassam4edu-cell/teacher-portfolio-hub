@@ -80,14 +80,7 @@ export async function courseCertificateImages(blob: Blob, title: string): Promis
   );
 }
 
-export async function downloadCourseImage(
-  course: Pick<Course, "title" | "document">,
-  prefetchedBlob?: Blob,
-) {
-  const blob =
-    prefetchedBlob ?? (course.document ? await courseDocument(course.document.id) : null);
-  if (!blob) throw Error("لا توجد شهادة مرفقة لهذه الدورة.");
-  const files = await courseCertificateImages(blob, course.title);
+async function triggerFileDownloads(files: File[]) {
   for (let i = 0; i < files.length; i++) {
     const file = files[i]!;
     const url = URL.createObjectURL(file);
@@ -100,7 +93,42 @@ export async function downloadCourseImage(
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     if (i < files.length - 1) await new Promise((resolve) => setTimeout(resolve, 150));
   }
+}
+
+export async function downloadCourseImage(
+  course: Pick<Course, "title" | "document">,
+  prefetchedBlob?: Blob,
+) {
+  const blob =
+    prefetchedBlob ?? (course.document ? await courseDocument(course.document.id) : null);
+  if (!blob) throw Error("لا توجد شهادة مرفقة لهذه الدورة.");
+  const files = await courseCertificateImages(blob, course.title);
+  await triggerFileDownloads(files);
   return files;
+}
+
+export async function shareCourseImage(
+  course: Pick<Course, "title" | "document">,
+  prefetchedBlob?: Blob,
+): Promise<"shared" | "downloaded" | "canceled"> {
+  const blob =
+    prefetchedBlob ?? (course.document ? await courseDocument(course.document.id) : null);
+  if (!blob) throw Error("لا توجد شهادة مرفقة لهذه الدورة.");
+  const files = await courseCertificateImages(blob, course.title);
+  const nav = navigator as Navigator & {
+    canShare?: (data: ShareData) => boolean;
+    share?: (data: ShareData) => Promise<void>;
+  };
+  if (typeof nav.share === "function" && nav.canShare?.({ files })) {
+    try {
+      await nav.share({ files, title: course.title });
+      return "shared";
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return "canceled";
+    }
+  }
+  await triggerFileDownloads(files);
+  return "downloaded";
 }
 
 async function certificatePages(blob: Blob): Promise<string[]> {

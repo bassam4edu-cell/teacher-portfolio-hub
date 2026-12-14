@@ -22,9 +22,19 @@ import "./gemini-assistant.css";
 
 type Mode = "report" | "course";
 
-export function GeminiAssistant({ onPublished }: { onPublished?: () => void }) {
+export function GeminiAssistant({
+  initialCriterion = null,
+  onPublished,
+}: {
+  initialCriterion?: number | null;
+  onPublished?: () => void;
+}) {
   const [mode, setMode] = useState<Mode>("report");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() =>
+    initialCriterion
+      ? `توثيق شاهد ضمن العنصر ${initialCriterion}: ${criterionNames[initialCriterion - 1] ?? ""}`
+      : "",
+  );
   const [files, setFiles] = useState<File[]>([]);
   const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
   const [objectivesText, setObjectivesText] = useState("");
@@ -34,6 +44,15 @@ export function GeminiAssistant({ onPublished }: { onPublished?: () => void }) {
   const [error, setError] = useState("");
   const [published, setPublished] = useState<{ label: string; href: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialCriterion) {
+      setMode("report");
+      setNote(
+        `توثيق شاهد ضمن العنصر ${initialCriterion}: ${criterionNames[initialCriterion - 1] ?? ""}`,
+      );
+    }
+  }, [initialCriterion]);
 
   const previews = useMemo(
     () =>

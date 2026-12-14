@@ -8,6 +8,7 @@ import {
   FileText,
   ImageDown,
   RefreshCw,
+  Share2,
 } from "lucide-react";
 import type { Settings } from "@/lib/portfolio/model";
 import {
@@ -20,7 +21,7 @@ import {
   type Course,
 } from "@/lib/portfolio/courses";
 import { errorText } from "@/lib/portfolio/api";
-import { downloadCourseImage, printCourses } from "@/lib/portfolio/course-export";
+import { downloadCourseImage, printCourses, shareCourseImage } from "@/lib/portfolio/course-export";
 import "./courses.css";
 export function Courses({ settings, revision }: { settings: Settings; revision: number }) {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -105,6 +106,18 @@ export function Courses({ settings, revision }: { settings: Settings; revision: 
     setError("");
     try {
       await downloadCourseImage(course);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  }
+  async function shareImage(course: Course) {
+    if (!course.document) return;
+    setBusy(`${course.id}:share`);
+    setError("");
+    try {
+      await shareCourseImage(course);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -249,6 +262,10 @@ export function Courses({ settings, revision }: { settings: Settings; revision: 
                           <button disabled={!!busy} onClick={() => saveImage(course)}>
                             <ImageDown size={16} />
                             {busy === `${course.id}:image` ? "جارٍ تجهيز الصورة…" : "تحميل كصورة"}
+                          </button>
+                          <button disabled={!!busy} onClick={() => shareImage(course)}>
+                            <Share2 size={16} />
+                            {busy === `${course.id}:share` ? "جارٍ المشاركة…" : "مشاركة كصورة"}
                           </button>
                         </>
                       ) : (

@@ -20,9 +20,12 @@ import {
   Compass,
   CircleCheck,
   Sparkles,
+  SlidersHorizontal,
+  FolderOpen,
 } from "lucide-react";
 import { db, errorText, loadSimplePortfolio, publicReportAsset, rpc } from "@/lib/portfolio/api";
 import { defaultSettings, days, currentDayRiyadh, type Settings } from "@/lib/portfolio/model";
+import { loadOwnerContext, type OwnerContext } from "@/lib/portfolio/owner-admin";
 import { reportDate, type Publication } from "@/lib/portfolio/simple-report";
 import { printSimpleReport } from "@/lib/portfolio/simple-export";
 import { SimpleReport } from "./SimpleReport";
@@ -31,6 +34,10 @@ import { About } from "./About";
 import { Courses } from "./Courses";
 import { CourseManager } from "./CourseManager";
 import { GeminiAssistant } from "./GeminiAssistant";
+import { OwnerDashboard } from "./OwnerDashboard";
+import { ReportManager } from "./ReportManager";
+import { DocumentManager } from "./DocumentManager";
+import { SiteSettingsManager } from "./SiteSettingsManager";
 import "./design-tokens.css";
 import "./gov-base.css";
 import "./gov-ui.css";
@@ -963,31 +970,65 @@ function Schedule({ settings: s }: { settings: Settings }) {
     </>
   );
 }
+type OwnerTab = "dashboard" | "gemini" | "reports" | "courses" | "documents" | "settings";
+
 function OwnerAccess({ onBack }: { onBack: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [owner, setOwner] = useState(false);
-  const [tab, setTab] = useState<"gemini" | "courses">("gemini");
+  const [tab, setTab] = useState<OwnerTab>("dashboard");
+  const [ownerContext, setOwnerContext] = useState<OwnerContext | null>(null);
+  const [contextLoading, setContextLoading] = useState(false);
+  const [selectedCriterion, setSelectedCriterion] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const reloadOwnerContext = useCallback(async () => {
+    setContextLoading(true);
+    try {
+      setOwnerContext(await loadOwnerContext());
+      setMessage("");
+    } catch (err) {
+      setMessage(errorText(err));
+    } finally {
+      setContextLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     db.auth.getSession().then(async ({ data }) => {
-      if (data.session) setOwner(await rpc<boolean>("portfolio_is_owner"));
+      if (data.session) {
+        const isOwner = await rpc<boolean>("portfolio_is_owner");
+        setOwner(isOwner);
+        if (isOwner) void reloadOwnerContext();
+      }
     });
-  }, []);
+  }, [reloadOwnerContext]);
+
   return (
     <div className="folio owner-access">
-      <div className="owner-box">
+      <div className="owner-box owner-box-wide">
         <button className="folio-back" onClick={onBack}>
           <ArrowRight size={17} /> ملف الإنجاز
         </button>
         <ShieldCheck />
-        <h1>مساحة المالك</h1>
-        <p>أضف التقارير والدورات بمساعدة Gemini أو أدر الدورات المنشورة.</p>
+        <h1>لوحة إدارة ملف الإنجاز</h1>
+        <p>
+          متابعة عناصر الأداء، إعداد التقارير بـ Gemini، وتعديل أو حذف التقارير والدورات والجدول.
+        </p>
         {owner ? (
           <>
-            <p>تم التحقق من حساب المالك.</p>
             <div className="owner-tabs" role="tablist" aria-label="أدوات المالك">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "dashboard"}
+                className={tab === "dashboard" ? "active" : ""}
+                onClick={() => setTab("dashboard")}
+              >
+                <LayoutGrid size={16} />
+                المتابعة
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -995,8 +1036,18 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
                 className={tab === "gemini" ? "active" : ""}
                 onClick={() => setTab("gemini")}
               >
-                <Sparkles size={17} />
+                <Sparkles size={16} />
                 مساعد Gemini
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "reports"}
+                className={tab === "reports" ? "active" : ""}
+                onClick={() => setTab("reports")}
+              >
+                <FileText size={16} />
+                إدارة التقارير
               </button>
               <button
                 type="button"
@@ -1005,14 +1056,79 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
                 className={tab === "courses" ? "active" : ""}
                 onClick={() => setTab("courses")}
               >
-                <GraduationCap size={17} />
+                <GraduationCap size={16} />
                 إدارة الدورات
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "documents"}
+                className={tab === "documents" ? "active" : ""}
+                onClick={() => setTab("documents")}
+              >
+                <FolderOpen size={16} />
+                الوثائق PDF
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "settings"}
+                className={tab === "settings" ? "active" : ""}
+                onClick={() => setTab("settings")}
+              >
+                <SlidersHorizontal size={16} />
+                البيانات والجدول
+              </button>
             </div>
-            {tab === "gemini" ? <GeminiAssistant /> : <CourseManager />}
-            <button onClick={() => db.auth.signOut().then(() => setOwner(false))}>
-              تسجيل الخروج
-            </button>
+
+            {tab === "courses" ? (
+              <CourseManager />
+            ) : tab === "gemini" ? (
+              <GeminiAssistant
+                initialCriterion={selectedCriterion}
+                onPublished={() => void reloadOwnerContext()}
+              />
+            ) : !ownerContext ? (
+              <p role="status">
+                {contextLoading ? "جارٍ تحميل بيانات ملف الإنجاز…" : "تعذر تحميل بيانات الإدارة."}
+              </p>
+            ) : tab === "dashboard" ? (
+              <OwnerDashboard
+                context={ownerContext}
+                onAddWithGemini={(criterionId) => {
+                  setSelectedCriterion(criterionId);
+                  setTab("gemini");
+                }}
+                onOpenReports={(criterionId) => {
+                  setSelectedCriterion(criterionId ?? null);
+                  setTab("reports");
+                }}
+              />
+            ) : tab === "reports" ? (
+              <ReportManager
+                context={ownerContext}
+                initialCriterion={selectedCriterion}
+                onChanged={reloadOwnerContext}
+              />
+            ) : tab === "documents" ? (
+              <DocumentManager context={ownerContext} onChanged={reloadOwnerContext} />
+            ) : (
+              <SiteSettingsManager context={ownerContext} onChanged={reloadOwnerContext} />
+            )}
+
+            <div className="owner-signout-row">
+              <button
+                type="button"
+                onClick={() =>
+                  db.auth.signOut().then(() => {
+                    setOwner(false);
+                    setOwnerContext(null);
+                  })
+                }
+              >
+                تسجيل الخروج
+              </button>
+            </div>
           </>
         ) : (
           <form
@@ -1022,7 +1138,9 @@ function OwnerAccess({ onBack }: { onBack: () => void }) {
               try {
                 const { error } = await db.auth.signInWithPassword({ email, password });
                 if (error) throw error;
-                setOwner(await rpc<boolean>("portfolio_is_owner"));
+                const isOwner = await rpc<boolean>("portfolio_is_owner");
+                setOwner(isOwner);
+                if (isOwner) void reloadOwnerContext();
                 setMessage("");
               } catch (err) {
                 setMessage(errorText(err));

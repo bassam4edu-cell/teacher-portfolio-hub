@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pencil, RotateCcw, Trash2 } from "lucide-react";
 import {
+  courseDate,
+  courseDuration,
   courseInputSchema,
   courseDocument,
   courseUsesOriginal,
@@ -11,26 +14,33 @@ import {
 } from "@/lib/portfolio/courses";
 import { errorText, filePackage } from "@/lib/portfolio/api";
 import "./courses.css";
+
 type Draft = {
   title: string;
   provider: string;
+  execution_on: string;
   date_label: string;
   duration: string;
   unit: "hours" | "days";
   is_public: boolean;
 };
+
 const blank: Draft = {
   title: "",
   provider: "",
+  execution_on: "",
   date_label: "",
   duration: "",
   unit: "hours",
   is_public: true,
 };
+
 export function CourseManager() {
   const [rows, setRows] = useState<Course[]>([]);
   const [editing, setEditing] = useState<Course | null>(null);
   const [draft, setDraft] = useState<Draft>(blank);
+  const [listTab, setListTab] = useState<"active" | "archived">("active");
+  const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [reviewed, setReviewed] = useState(true);
@@ -38,13 +48,30 @@ export function CourseManager() {
   const [withdraw, setWithdraw] = useState(false);
   const original = useRef<HTMLInputElement>(null);
   const publicCopy = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
   async function refresh() {
     setRows(await loadCourses(true));
   }
+
   useEffect(() => {
     refresh().catch((e) => setMessage(errorText(e)));
   }, []);
+
   const pendingOriginals = coursesPendingOriginalPublish(rows);
+  const activeCount = rows.filter((r) => !r.archived).length;
+  const archivedCount = rows.filter((r) => r.archived).length;
+
+  const visibleRows = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("ar");
+    return rows.filter((c) => {
+      if (listTab === "active" && c.archived) return false;
+      if (listTab === "archived" && !c.archived) return false;
+      if (!q) return true;
+      return `${c.title} ${c.provider ?? ""}`.toLocaleLowerCase("ar").includes(q);
+    });
+  }, [rows, listTab, query]);
+
   function edit(course: Course | null) {
     setEditing(course);
     setDraft(
@@ -52,7 +79,8 @@ export function CourseManager() {
         ? {
             title: course.title,
             provider: course.provider ?? "",
-            date_label: course.date_label ?? course.execution_on ?? "",
+            execution_on: course.execution_on ?? "",
+            date_label: course.date_label ?? "",
             duration: course.duration_value === null ? "" : String(course.duration_value),
             unit: course.duration_unit ?? "hours",
             is_public: course.is_public,
@@ -65,7 +93,13 @@ export function CourseManager() {
     setWithdraw(false);
     if (original.current) original.current.value = "";
     if (publicCopy.current) publicCopy.current.value = "";
+    if (course) {
+      requestAnimationFrame(() => {
+        formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
   }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -75,12 +109,8 @@ export function CourseManager() {
         ...(editing ? { id: editing.id, version: editing.version } : {}),
         title: draft.title,
         provider: draft.provider || null,
+        execution_on: draft.execution_on || null,
         date_label: draft.date_label || null,
-        ...(/^\d{4}-\d{2}-\d{2}$/.test(draft.date_label)
-          ? { execution_on: draft.date_label }
-          : draft.date_label === (editing?.date_label ?? editing?.execution_on ?? "")
-            ? {}
-            : { execution_on: null }),
         duration_value: draft.duration ? Number(draft.duration) : null,
         duration_unit: draft.duration ? draft.unit : null,
         is_public: draft.is_public,
@@ -111,6 +141,7 @@ export function CourseManager() {
       setBusy(false);
     }
   }
+
   async function publishOriginalFor(course: Course) {
     setBusy(true);
     setMessage(`جارٍ نشر الشهادة الأصلية لدورة «${course.title}»…`);
@@ -127,6 +158,7 @@ export function CourseManager() {
       setBusy(false);
     }
   }
+
   async function publishAllOriginals() {
     const targets = coursesPendingOriginalPublish(rows);
     if (!targets.length) return;
@@ -156,7 +188,16 @@ export function CourseManager() {
       setBusy(false);
     }
   }
+
   async function archive(course: Course) {
+    if (
+      !course.archived &&
+      !window.confirm(
+        `هل تريد حذف دورة «${course.title}» من الموقع العام؟ (ستُنقل إلى المحذوفات ويمكنك استرجاعها لاحقًا).`,
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -166,12 +207,18 @@ export function CourseManager() {
       });
       await refresh();
       if (editing?.id === course.id) edit(null);
+      setMessage(
+        course.archived
+          ? `تم استرجاع دورة «${course.title}» إلى الموقع العام.`
+          : `تم حذف دورة «${course.title}» من الموقع العام ونقلها إلى المحذوفات.`,
+      );
     } catch (e) {
       setMessage(errorText(e));
     } finally {
       setBusy(false);
     }
   }
+
   async function download(id: string) {
     setBusy(true);
     try {
@@ -188,12 +235,13 @@ export function CourseManager() {
       setBusy(false);
     }
   }
+
   return (
     <section className="course-editor">
       <h2>إدارة الدورات</h2>
       <p className="course-editor-notice">
-        يمكنك إرسال الشهادة في محادثتك لإضافتها. هذه المساحة لتعديل البيانات أو إرفاق الوثائق عند
-        الحاجة. الملفات المدعومة: PDF وJPG وPNG وWebP، بحد أقصى 20 ميجابايت للملف.
+        ابحث في الدورات وعدّل أي دورة أو احذفها من الموقع العام (مع إمكانية استرجاعها من تبويب
+        المحذوفات). الملفات المدعومة: PDF وJPG وPNG وWebP حتى 20 ميجابايت.
       </p>
       {rows.length > 0 && (
         <div className="course-originals-banner">
@@ -219,9 +267,13 @@ export function CourseManager() {
           )}
         </div>
       )}
-      {message && <p role="status">{message}</p>}
-      <form onSubmit={save}>
-        <h3>{editing ? "تعديل الدورة" : "إضافة دورة"}</h3>
+      {message && (
+        <div className="gemini-alert gemini-alert-success" role="status">
+          {message}
+        </div>
+      )}
+      <form ref={formRef} className="gemini-step-card" onSubmit={save}>
+        <h3>{editing ? `تعديل الدورة: ${editing.title}` : "إضافة دورة جديدة يدويًا"}</h3>
         <label>
           عنوان الدورة
           <input
@@ -239,14 +291,26 @@ export function CourseManager() {
             onChange={(e) => setDraft({ ...draft, provider: e.target.value })}
           />
         </label>
-        <label>
-          تاريخ الدورة كما ورد في الشهادة
-          <input
-            maxLength={100}
-            value={draft.date_label}
-            onChange={(e) => setDraft({ ...draft, date_label: e.target.value })}
-          />
-        </label>
+        <div className="two-columns">
+          <label>
+            التاريخ الميلادي (للترتيب)
+            <input
+              type="date"
+              dir="ltr"
+              value={draft.execution_on}
+              onChange={(e) => setDraft({ ...draft, execution_on: e.target.value })}
+            />
+          </label>
+          <label>
+            نص التاريخ كما ورد في الشهادة
+            <input
+              maxLength={100}
+              value={draft.date_label}
+              onChange={(e) => setDraft({ ...draft, date_label: e.target.value })}
+              placeholder="مثال: 15/05/1448 هـ"
+            />
+          </label>
+        </div>
         <div className="two-columns">
           <label>
             المدة
@@ -290,8 +354,7 @@ export function CourseManager() {
           />
         </label>
         <p className="course-editor-notice">
-          الافتراضي المعتمد هو نشر الشهادة الأصلية كما هي (برقم الهوية ظاهرًا). لا ترفع نسخة عرض
-          بديلة إلا إذا رغبت في استبدال نسخة العرض لدورة محددة.
+          الافتراضي المعتمد هو نشر الشهادة الأصلية كما هي (برقم الهوية ظاهرًا).
         </p>
         <label className="course-editor-check">
           <input
@@ -327,50 +390,111 @@ export function CourseManager() {
             سحب وثيقة العرض الحالية مع حفظ أصلها
           </label>
         )}
-        <button className="folio-primary" disabled={busy}>
-          {busy ? "جارٍ الحفظ…" : "حفظ الدورة"}
-        </button>
-        {editing && (
-          <button type="button" onClick={() => edit(null)}>
-            إلغاء التعديل
+        <div className="owner-form-actions">
+          <button className="folio-primary" disabled={busy}>
+            {busy ? "جارٍ الحفظ…" : editing ? "حفظ تعديلات الدورة" : "حفظ الدورة"}
           </button>
-        )}
+          {editing && (
+            <button type="button" disabled={busy} onClick={() => edit(null)}>
+              إلغاء التعديل
+            </button>
+          )}
+        </div>
       </form>
-      {rows.map((course) => {
-        const usesOriginal = courseUsesOriginal(course);
-        const canPublishOriginal =
-          !course.archived && Boolean(course.original_document) && !usesOriginal;
-        const docStatus = usesOriginal
-          ? "تعرض الشهادة الأصلية"
-          : course.document
-            ? "تعرض نسخة عرض منفصلة"
-            : "دون وثيقة عرض";
-        return (
-          <div className="course-admin-row" key={course.id}>
-            <strong>{course.title}</strong>
-            <small>
-              {course.archived ? "مؤرشفة" : course.is_public ? "متاحة للزوار" : "خاصة"} ·{" "}
-              {docStatus} · النسخة {course.version}
-            </small>
-            <button disabled={busy} onClick={() => edit(course)}>
-              تعديل
-            </button>
-            {canPublishOriginal && (
-              <button disabled={busy} onClick={() => publishOriginalFor(course)}>
-                نشر الأصل (برقم الهوية)
-              </button>
-            )}
-            <button disabled={busy} onClick={() => archive(course)}>
-              {course.archived ? "استرجاع" : "أرشفة"}
-            </button>
-            {course.original_document && (
-              <button disabled={busy} onClick={() => download(course.original_document!)}>
-                تنزيل الأصل
-              </button>
-            )}
-          </div>
-        );
-      })}
+
+      <div className="owner-subtabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={listTab === "active"}
+          className={listTab === "active" ? "active" : ""}
+          onClick={() => setListTab("active")}
+        >
+          الدورات النشطة ({activeCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={listTab === "archived"}
+          className={listTab === "archived" ? "active" : ""}
+          onClick={() => setListTab("archived")}
+        >
+          المحذوفة / المؤرشفة ({archivedCount})
+        </button>
+      </div>
+
+      <div className="owner-filters">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="ابحث باسم الدورة أو الجهة…"
+          aria-label="بحث في الدورات"
+        />
+      </div>
+
+      {visibleRows.length === 0 ? (
+        <p className="course-editor-notice">لا توجد دورات في هذا القسم.</p>
+      ) : (
+        visibleRows.map((course) => {
+          const usesOriginal = courseUsesOriginal(course);
+          const canPublishOriginal =
+            !course.archived && Boolean(course.original_document) && !usesOriginal;
+          const docStatus = usesOriginal
+            ? "تعرض الشهادة الأصلية"
+            : course.document
+              ? "تعرض نسخة عرض منفصلة"
+              : "دون وثيقة عرض";
+          return (
+            <div className="course-admin-row" key={course.id}>
+              <strong>{course.title}</strong>
+              <small>
+                {course.provider ? `${course.provider} · ` : ""}
+                {courseDate(course)} · {courseDuration(course)} · {docStatus} · النسخة{" "}
+                {course.version}
+              </small>
+              <div className="owner-row-actions">
+                <button type="button" disabled={busy} onClick={() => edit(course)}>
+                  <Pencil size={14} />
+                  تعديل
+                </button>
+                {canPublishOriginal && (
+                  <button type="button" disabled={busy} onClick={() => publishOriginalFor(course)}>
+                    نشر الأصل (برقم الهوية)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={course.archived ? "" : "owner-danger-btn"}
+                  disabled={busy}
+                  onClick={() => archive(course)}
+                >
+                  {course.archived ? (
+                    <>
+                      <RotateCcw size={14} />
+                      استرجاع للموقع
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 size={14} />
+                      حذف من الموقع
+                    </>
+                  )}
+                </button>
+                {course.original_document && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => download(course.original_document!)}
+                  >
+                    تنزيل الأصل
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })
+      )}
     </section>
   );
 }

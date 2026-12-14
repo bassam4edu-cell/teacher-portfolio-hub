@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Download, ArrowRight, ImageDown, RefreshCw } from "lucide-react";
+import { Download, ArrowRight, ImageDown, RefreshCw, Share2 } from "lucide-react";
 import { courseDocument, loadCourses } from "@/lib/portfolio/courses";
-import { downloadCourseImage } from "@/lib/portfolio/course-export";
+import { downloadCourseImage, shareCourseImage } from "@/lib/portfolio/course-export";
 import { errorText } from "@/lib/portfolio/api";
 import "./certificate.css";
 export function CourseCertificate({ id }: { id: string }) {
@@ -12,13 +12,15 @@ export function CourseCertificate({ id }: { id: string }) {
     blob: Blob;
   } | null>(null);
   const [error, setError] = useState("");
-  const [imageBusy, setImageBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [imageBusy, setImageBusy] = useState<"" | "download" | "share">("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true,
       url = "";
     setFile(null);
     setError("");
+    setStatus("");
     (async () => {
       const courses = await loadCourses();
       if (!active) return;
@@ -38,14 +40,31 @@ export function CourseCertificate({ id }: { id: string }) {
   }, [id, retry]);
   async function saveImage() {
     if (!file) return;
-    setImageBusy(true);
+    setImageBusy("download");
     setError("");
+    setStatus("");
     try {
       await downloadCourseImage({ title: file.title, document: null }, file.blob);
     } catch (err) {
       setError(errorText(err));
     } finally {
-      setImageBusy(false);
+      setImageBusy("");
+    }
+  }
+  async function shareImage() {
+    if (!file) return;
+    setImageBusy("share");
+    setError("");
+    setStatus("");
+    try {
+      const outcome = await shareCourseImage({ title: file.title, document: null }, file.blob);
+      if (outcome === "downloaded") {
+        setStatus("تم حفظ صورة الشهادة على جهازك ويمكنك مشاركتها مباشرة.");
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setImageBusy("");
     }
   }
   return (
@@ -61,9 +80,13 @@ export function CourseCertificate({ id }: { id: string }) {
         </div>
         {file && (
           <div className="certificate-actions">
-            <button type="button" disabled={imageBusy} onClick={saveImage}>
+            <button type="button" disabled={!!imageBusy} onClick={shareImage}>
+              <Share2 size={18} />
+              {imageBusy === "share" ? "جارٍ تجهيز المشاركة…" : "مشاركة كصورة"}
+            </button>
+            <button type="button" disabled={!!imageBusy} onClick={saveImage}>
               <ImageDown size={18} />
-              {imageBusy ? "جارٍ تجهيز الصورة…" : "تحميل كصورة"}
+              {imageBusy === "download" ? "جارٍ تجهيز الصورة…" : "تحميل كصورة"}
             </button>
             <a
               className="certificate-download"
@@ -76,6 +99,7 @@ export function CourseCertificate({ id }: { id: string }) {
           </div>
         )}
       </header>
+      {status && <p role="status">{status}</p>}
       {error ? (
         <div role="alert">
           <p>{error}</p>
